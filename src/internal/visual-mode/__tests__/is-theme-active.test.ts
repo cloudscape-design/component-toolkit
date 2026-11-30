@@ -83,6 +83,30 @@ describe('Theme.OneTheme', () => {
   });
 });
 
+describe('without a body element', () => {
+  let body: HTMLElement;
+  beforeEach(() => {
+    body = document.body;
+    body.remove();
+  });
+  afterEach(() => {
+    document.documentElement.appendChild(body);
+  });
+
+  test('returns false when no flag is set', () => {
+    expect(document.body).toBeNull();
+    expect(isThemeActive(Theme.VisualRefresh)).toBe(false);
+    expect(isThemeActive(Theme.OneTheme)).toBe(false);
+  });
+
+  test('falls back to the global flags', () => {
+    window[awsuiVisualRefreshFlag] = () => true;
+    window[awsuiGlobalFlagsSymbol] = { oneTheme: true };
+    expect(isThemeActive(Theme.VisualRefresh)).toBe(true);
+    expect(isThemeActive(Theme.OneTheme)).toBe(true);
+  });
+});
+
 describe('theme isolation', () => {
   test('activating one theme via class does not activate visual refresh', () => {
     document.body.classList.add('awsui-one-theme');
