@@ -5,6 +5,7 @@
 import React, {
   createContext,
   forwardRef,
+  useCallback,
   useContext,
   useImperativeHandle,
   useLayoutEffect,
@@ -17,9 +18,11 @@ import nodeBelongs from '../../dom/node-belongs.js';
 
 export type FocusableChangeHandler = (isFocusable: boolean) => void;
 
+type RegisterFocusable = (focusable: HTMLElement, handler: FocusableChangeHandler) => () => void;
+
 const defaultValue: {
   navigationActive: boolean;
-  registerFocusable(focusable: HTMLElement, handler: FocusableChangeHandler): () => void;
+  registerFocusable: RegisterFocusable;
   resetFocusTarget(): void;
 } = {
   navigationActive: false,
@@ -42,12 +45,35 @@ export function useSingleTabStopNavigation(
   const navigationDisabled = options?.tabIndex && options?.tabIndex < 0;
   const navigationActive = contextNavigationActive && !navigationDisabled;
 
+  // Registration is relatively costly, so it is only renewed when the element or the context changes.
+  // The effect still runs after every render to notice when the ref points to a new element.
+  const registration = useRef<null | {
+    element: HTMLElement;
+    registerFocusable: RegisterFocusable;
+    unregister: () => void;
+  }>(null);
   useLayoutEffect(() => {
-    if (navigationActive && focusable && focusable.current) {
-      const unregister = registerFocusable(focusable.current, isFocusable => setFocusTargetActive(isFocusable));
-      return () => unregister();
+    const element = (navigationActive && focusable?.current) || null;
+    const current = registration.current;
+    if (current ? current.element === element && current.registerFocusable === registerFocusable : !element) {
+      return;
     }
+    current?.unregister();
+    registration.current = element
+      ? {
+          element,
+          registerFocusable,
+          unregister: registerFocusable(element, isFocusable => setFocusTargetActive(isFocusable)),
+        }
+      : null;
   });
+  useLayoutEffect(
+    () => () => {
+      registration.current?.unregister();
+      registration.current = null;
+    },
+    []
+  );
 
   let tabIndex = options?.tabIndex;
   if (navigationActive) {
@@ -98,42 +124,45 @@ export const SingleTabStopNavigationProvider = forwardRef(
     const focusablesState = useRef(new WeakMap<Element, boolean>());
     // A reference to the currently focused element.
     const focusTarget = useRef<null | HTMLElement>(null);
+    // Registrations outlive the render they were made in, so they read the latest callbacks from here.
+    const callbacks = useRef({ isElementSuppressed, onRegisterFocusable, onUnregisterActive });
+    callbacks.current = { isElementSuppressed, onRegisterFocusable, onUnregisterActive };
 
-    function onUnregisterFocusable(focusableElement: Element) {
-      const isUnregisteringFocusedNode = nodeBelongs(focusableElement, document.activeElement);
-      if (isUnregisteringFocusedNode) {
-        // Wait for unmounted node to get removed from the DOM.
-        setTimeout(() => onUnregisterActive?.(focusableElement), 0);
-      }
-    }
+    const parentContext = useContext(SingleTabStopNavigationContext);
+    const parentRegisterFocusable = parentContext.registerFocusable;
 
     // Register a focusable element to allow navigating into it.
     // The focusable element tabIndex is only set to 0 if the element matches the focus target.
-    function registerFocusable(focusableElement: HTMLElement, changeHandler: FocusableChangeHandler) {
-      // In case the contexts are nested, we must that the components register to all of them,
-      // so that switching between contexts dynamically is possible.
-      const parentUnregister = parentContext.registerFocusable(focusableElement, changeHandler);
+    // The function is kept stable so that focusables do not re-register on every render.
+    const registerFocusable = useCallback(
+      (focusableElement: HTMLElement, changeHandler: FocusableChangeHandler) => {
+        // In case the contexts are nested, we must ensure that components register to all of them,
+        // so that switching between contexts dynamically is possible.
+        const parentUnregister = parentRegisterFocusable(focusableElement, changeHandler);
 
-      focusables.current.add(focusableElement);
-      focusHandlers.current.set(focusableElement, changeHandler);
-      const isFocusable = !!focusablesState.current.get(focusableElement);
-      const newIsFocusable = focusTarget.current === focusableElement || !!isElementSuppressed?.(focusableElement);
-      if (newIsFocusable !== isFocusable) {
-        focusablesState.current.set(focusableElement, newIsFocusable);
-        changeHandler(newIsFocusable);
-      }
-      onRegisterFocusable?.(focusableElement);
+        focusables.current.add(focusableElement);
+        focusHandlers.current.set(focusableElement, changeHandler);
+        const isFocusable = !!focusablesState.current.get(focusableElement);
+        const newIsFocusable =
+          focusTarget.current === focusableElement || !!callbacks.current.isElementSuppressed?.(focusableElement);
+        if (newIsFocusable !== isFocusable) {
+          focusablesState.current.set(focusableElement, newIsFocusable);
+          changeHandler(newIsFocusable);
+        }
+        callbacks.current.onRegisterFocusable?.(focusableElement);
 
-      return () => {
-        parentUnregister();
-        unregisterFocusable(focusableElement);
-      };
-    }
-    function unregisterFocusable(focusableElement: Element) {
-      focusables.current.delete(focusableElement);
-      focusHandlers.current.delete(focusableElement);
-      onUnregisterFocusable?.(focusableElement);
-    }
+        return () => {
+          parentUnregister();
+          focusables.current.delete(focusableElement);
+          focusHandlers.current.delete(focusableElement);
+          if (nodeBelongs(focusableElement, document.activeElement)) {
+            // Wait for unmounted node to get removed from the DOM.
+            setTimeout(() => callbacks.current.onUnregisterActive?.(focusableElement), 0);
+          }
+        };
+      },
+      [parentRegisterFocusable]
+    );
 
     // Update focus target with next single focusable element and notify all registered focusables of a change.
     function updateFocusTarget(forceUpdate = false) {
@@ -162,7 +191,6 @@ export const SingleTabStopNavigationProvider = forwardRef(
     // The outer context is preferred over the inners. The components using STSN
     // must either work with either outer or inner context, or an explicit switch mechanism
     // needs to be implemented (that turns the outer context on and off based on user interaction).
-    const parentContext = useContext(SingleTabStopNavigationContext);
     const value = parentContext.navigationActive
       ? parentContext
       : { navigationReset: false, navigationActive, registerFocusable, updateFocusTarget, resetFocusTarget };
