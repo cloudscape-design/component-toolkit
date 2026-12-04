@@ -118,7 +118,7 @@ const themeDefinitions: Record<Theme, ThemeDefinition> = {
 const allThemes = Object.values(Theme);
 
 function hasThemeClassName(theme: Theme) {
-  return typeof document !== 'undefined' && !!document.querySelector(`.${themeDefinitions[theme].className}`);
+  return typeof document !== 'undefined' && !!document.body?.classList.contains(themeDefinitions[theme].className);
 }
 
 // A theme is active if its body class or its global flag is set.

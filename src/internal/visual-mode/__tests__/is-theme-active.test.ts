@@ -33,6 +33,17 @@ describe('Theme.VisualRefresh', () => {
     expect(isThemeActive(Theme.VisualRefresh)).toBe(false);
   });
 
+  test('ignores the awsui-visual-refresh class on elements other than body', () => {
+    const element = document.createElement('div');
+    element.className = 'awsui-visual-refresh';
+    document.body.appendChild(element);
+    try {
+      expect(isThemeActive(Theme.VisualRefresh)).toBe(false);
+    } finally {
+      element.remove();
+    }
+  });
+
   test('class presence wins over a flag returning false', () => {
     document.body.classList.add('awsui-visual-refresh');
     window[awsuiVisualRefreshFlag] = () => false;
@@ -68,6 +79,30 @@ describe('Theme.OneTheme', () => {
   test('class presence wins over a flag set to false', () => {
     document.body.classList.add('awsui-one-theme');
     window[awsuiGlobalFlagsSymbol] = { oneTheme: false };
+    expect(isThemeActive(Theme.OneTheme)).toBe(true);
+  });
+});
+
+describe('without a body element', () => {
+  let body: HTMLElement;
+  beforeEach(() => {
+    body = document.body;
+    body.remove();
+  });
+  afterEach(() => {
+    document.documentElement.appendChild(body);
+  });
+
+  test('returns false when no flag is set', () => {
+    expect(document.body).toBeNull();
+    expect(isThemeActive(Theme.VisualRefresh)).toBe(false);
+    expect(isThemeActive(Theme.OneTheme)).toBe(false);
+  });
+
+  test('falls back to the global flags', () => {
+    window[awsuiVisualRefreshFlag] = () => true;
+    window[awsuiGlobalFlagsSymbol] = { oneTheme: true };
+    expect(isThemeActive(Theme.VisualRefresh)).toBe(true);
     expect(isThemeActive(Theme.OneTheme)).toBe(true);
   });
 });
