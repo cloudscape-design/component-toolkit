@@ -239,6 +239,11 @@ describe('Client Metrics support', () => {
       expect(window.panorama).toHaveBeenCalledTimes(1);
     });
 
+    test('does not send metrics with details that cannot be serialized', () => {
+      metrics.sendOpsMetricObject('awsui-ops-demo', { value: BigInt(1) as any });
+      expect(window.panorama).not.toHaveBeenCalled();
+    });
+
     test('allows to send multiple metrics of same name but different details', () => {
       metrics.sendOpsMetricObject('awsui-ops-demo', { foo: 'something' });
       metrics.sendOpsMetricObject('awsui-ops-demo', { foo: 'something-else' });
@@ -344,6 +349,11 @@ describe('Client Metrics support', () => {
         p: 'dummy-package',
         c: { props: { count: 123, notANumber: 'NaN', maxSize: 'Infinity' } },
       });
+    });
+
+    test('does not log usage with configuration that cannot be serialized', () => {
+      metrics.logComponentUsed('DummyComponentName', { props: { maxContentWidth: BigInt(1) as any } });
+      expect(window.panorama).not.toHaveBeenCalled();
     });
   });
 
