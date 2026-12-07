@@ -74,8 +74,14 @@ export function useReducedMotion(elementRef: React.RefObject<HTMLElement>) {
 }
 
 const useMutationSingleton = createSingletonHandler<void>(handler => {
+  // document.body can be null, for example while the host page replaces <body> or <html>.
+  // Fall back to the root element so mode detection still works and never throws.
+  const target = document.body ?? document.documentElement;
+  if (!target) {
+    return () => {};
+  }
   const observer = new MutationObserver(() => handler());
-  observer.observe(document.body, { attributes: true, subtree: true });
+  observer.observe(target, { attributes: true, subtree: true });
   return () => observer.disconnect();
 });
 
@@ -128,7 +134,7 @@ export function isThemeActive(theme: Theme): boolean {
 
 function applyThemeClassName(theme: Theme) {
   if (typeof document !== 'undefined' && !hasThemeClassName(theme) && themeDefinitions[theme].isFlagActive()) {
-    document.body.classList.add(themeDefinitions[theme].className);
+    document.body?.classList.add(themeDefinitions[theme].className);
   }
 }
 
@@ -167,7 +173,7 @@ export function clearThemeState() {
   runtimeVisualRefresh = undefined;
   if (typeof document !== 'undefined') {
     for (const theme of allThemes) {
-      document.body.classList.remove(themeDefinitions[theme].className);
+      document.body?.classList.remove(themeDefinitions[theme].className);
     }
   }
 }

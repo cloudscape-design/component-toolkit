@@ -121,3 +121,37 @@ describe('useReducedMotion', () => {
     expect(screen.getByTestId('target')).toHaveTextContent('full');
   });
 });
+
+describe('when document.body is missing', () => {
+  function ModeRender() {
+    const ref = useRef(null);
+    const mode = useCurrentMode(ref);
+    return (
+      <div ref={ref} data-testid="current-mode">
+        {mode}
+      </div>
+    );
+  }
+
+  let body: HTMLElement;
+  beforeEach(() => {
+    body = document.body;
+    document.documentElement.removeChild(body);
+  });
+  afterEach(() => {
+    document.documentElement.appendChild(body);
+  });
+
+  test('does not throw when the first subscriber mounts', () => {
+    const container = document.createElement('div');
+    expect(() => render(<ModeRender />, { container })).not.toThrow();
+  });
+
+  test('keeps detecting mode changes once the body is back', async () => {
+    const { container } = render(<ModeRender />, { container: document.createElement('div') });
+    document.documentElement.appendChild(container);
+    await mutate(() => container.classList.add('awsui-dark-mode'));
+    expect(container).toHaveTextContent('dark');
+    container.remove();
+  });
+});
