@@ -122,7 +122,6 @@ const themeDefinitions: Record<Theme, ThemeDefinition> = {
 const allThemes = Object.values(Theme);
 
 function hasThemeClassName(theme: Theme) {
-  // Checked on every render in development, so avoid a document-wide query (slow in jsdom).
   return typeof document !== 'undefined' && !!document.body?.classList.contains(themeDefinitions[theme].className);
 }
 
