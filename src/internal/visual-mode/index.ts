@@ -131,7 +131,7 @@ function hasThemeClassName(theme: Theme) {
     return false;
   }
   const className = themeDefinitions[theme].className;
-  if (document.body?.classList.contains(className)) {
+  if (document.body?.classList.contains(className) || document.documentElement.classList.contains(className)) {
     return true;
   }
   if (!documentLookups) {

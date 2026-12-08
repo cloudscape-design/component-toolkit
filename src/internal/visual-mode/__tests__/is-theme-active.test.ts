@@ -73,8 +73,13 @@ describe('Theme.OneTheme', () => {
 });
 
 describe('theme class outside body', () => {
-  // Lookups beyond <body> are shared until the current synchronous work finishes.
+  // Lookups beyond <body> and <html> are shared until the current synchronous work finishes.
   const nextTick = () => Promise.resolve();
+  const addRoot = (className: string) => {
+    const root = document.createElement('div');
+    root.className = className;
+    document.body.appendChild(root);
+  };
 
   afterEach(async () => {
     document.documentElement.classList.remove('awsui-visual-refresh', 'awsui-one-theme');
@@ -89,31 +94,32 @@ describe('theme class outside body', () => {
   });
 
   test('counts a class on an element inside body', () => {
-    const root = document.createElement('div');
-    root.className = 'awsui-one-theme';
-    document.body.appendChild(root);
+    addRoot('awsui-one-theme');
     expect(isThemeActive(Theme.OneTheme)).toBe(true);
     expect(isThemeActive(Theme.VisualRefresh)).toBe(false);
   });
 
   test('reuses a lookup until the current synchronous work finishes', async () => {
     expect(isThemeActive(Theme.VisualRefresh)).toBe(false);
-    document.documentElement.classList.add('awsui-visual-refresh');
+    addRoot('awsui-visual-refresh');
     expect(isThemeActive(Theme.VisualRefresh)).toBe(false);
 
     await nextTick();
     expect(isThemeActive(Theme.VisualRefresh)).toBe(true);
   });
 
-  test('checks the body class without waiting for a cached lookup to expire', () => {
+  test.each([
+    ['body', () => document.body],
+    ['html', () => document.documentElement],
+  ])('checks the %s class without waiting for a cached lookup to expire', (_, getElement) => {
     expect(isThemeActive(Theme.VisualRefresh)).toBe(false);
-    document.body.classList.add('awsui-visual-refresh');
+    getElement().classList.add('awsui-visual-refresh');
     expect(isThemeActive(Theme.VisualRefresh)).toBe(true);
   });
 
   test('clearThemeState discards cached lookups', () => {
     expect(isThemeActive(Theme.VisualRefresh)).toBe(false);
-    document.documentElement.classList.add('awsui-visual-refresh');
+    addRoot('awsui-visual-refresh');
     clearThemeState();
     expect(isThemeActive(Theme.VisualRefresh)).toBe(true);
   });
