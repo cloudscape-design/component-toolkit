@@ -1,7 +1,7 @@
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { isThemeActive, Theme } from '../index';
+import { clearThemeState, isThemeActive, Theme } from '../index';
 import { awsuiGlobalFlagsSymbol, awsuiVisualRefreshFlag, FlagsHolder } from '../../global-flags';
 
 declare const window: Window & FlagsHolder;
@@ -31,17 +31,6 @@ describe('Theme.VisualRefresh', () => {
   test('returns false when awsui-visual-refresh-flag returns false', () => {
     window[awsuiVisualRefreshFlag] = () => false;
     expect(isThemeActive(Theme.VisualRefresh)).toBe(false);
-  });
-
-  test('ignores the awsui-visual-refresh class on elements other than body', () => {
-    const element = document.createElement('div');
-    element.className = 'awsui-visual-refresh';
-    document.body.appendChild(element);
-    try {
-      expect(isThemeActive(Theme.VisualRefresh)).toBe(false);
-    } finally {
-      element.remove();
-    }
   });
 
   test('class presence wins over a flag returning false', () => {
@@ -80,6 +69,63 @@ describe('Theme.OneTheme', () => {
     document.body.classList.add('awsui-one-theme');
     window[awsuiGlobalFlagsSymbol] = { oneTheme: false };
     expect(isThemeActive(Theme.OneTheme)).toBe(true);
+  });
+});
+
+describe('theme class outside body', () => {
+  // Lookups beyond <body> are shared until the current synchronous work finishes.
+  const nextTick = () => Promise.resolve();
+
+  afterEach(async () => {
+    document.documentElement.classList.remove('awsui-visual-refresh', 'awsui-one-theme');
+    document.body.replaceChildren();
+    await nextTick();
+  });
+
+  test('counts a class on the html element', () => {
+    document.documentElement.classList.add('awsui-visual-refresh');
+    expect(isThemeActive(Theme.VisualRefresh)).toBe(true);
+    expect(isThemeActive(Theme.OneTheme)).toBe(false);
+  });
+
+  test('counts a class on an element inside body', () => {
+    const root = document.createElement('div');
+    root.className = 'awsui-one-theme';
+    document.body.appendChild(root);
+    expect(isThemeActive(Theme.OneTheme)).toBe(true);
+    expect(isThemeActive(Theme.VisualRefresh)).toBe(false);
+  });
+
+  test('reuses a lookup until the current synchronous work finishes', async () => {
+    expect(isThemeActive(Theme.VisualRefresh)).toBe(false);
+    document.documentElement.classList.add('awsui-visual-refresh');
+    expect(isThemeActive(Theme.VisualRefresh)).toBe(false);
+
+    await nextTick();
+    expect(isThemeActive(Theme.VisualRefresh)).toBe(true);
+  });
+
+  test('checks the body class without waiting for a cached lookup to expire', () => {
+    expect(isThemeActive(Theme.VisualRefresh)).toBe(false);
+    document.body.classList.add('awsui-visual-refresh');
+    expect(isThemeActive(Theme.VisualRefresh)).toBe(true);
+  });
+
+  test('clearThemeState discards cached lookups', () => {
+    expect(isThemeActive(Theme.VisualRefresh)).toBe(false);
+    document.documentElement.classList.add('awsui-visual-refresh');
+    clearThemeState();
+    expect(isThemeActive(Theme.VisualRefresh)).toBe(true);
+  });
+
+  test('runs one document-wide query per theme within synchronous work', () => {
+    const querySelector = jest.spyOn(document, 'querySelector');
+    for (let i = 0; i < 10; i++) {
+      isThemeActive(Theme.VisualRefresh);
+      isThemeActive(Theme.OneTheme);
+    }
+    expect(querySelector).toHaveBeenCalledTimes(2);
+    querySelector.mockRestore();
   });
 });
 
