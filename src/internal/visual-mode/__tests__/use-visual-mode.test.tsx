@@ -147,11 +147,31 @@ describe('when document.body is missing', () => {
     expect(() => render(<ModeRender />, { container })).not.toThrow();
   });
 
-  test('keeps detecting mode changes once the body is back', async () => {
-    const { container } = render(<ModeRender />, { container: document.createElement('div') });
+  test('detects the initial mode without an observer', () => {
+    const container = document.createElement('div');
+    container.className = 'awsui-dark-mode';
+    render(<ModeRender />, { container });
+    expect(container).toHaveTextContent('dark');
+  });
+
+  test('does not observe mutations while the body is missing', async () => {
+    const container = document.createElement('div');
     document.documentElement.appendChild(container);
+    render(<ModeRender />, { container });
+    expect(container).toHaveTextContent('light');
+    await mutate(() => container.classList.add('awsui-dark-mode'));
+    expect(container).toHaveTextContent('light');
+    container.remove();
+  });
+
+  test('observes mutations again for subscribers mounted after the body is restored', async () => {
+    const { unmount } = render(<ModeRender />, { container: document.createElement('div') });
+    unmount();
+    document.documentElement.appendChild(body);
+
+    const { container } = render(<ModeRender />);
+    expect(container).toHaveTextContent('light');
     await mutate(() => container.classList.add('awsui-dark-mode'));
     expect(container).toHaveTextContent('dark');
-    container.remove();
   });
 });

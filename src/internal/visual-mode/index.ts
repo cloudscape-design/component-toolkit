@@ -74,9 +74,7 @@ export function useReducedMotion(elementRef: React.RefObject<HTMLElement>) {
 }
 
 const useMutationSingleton = createSingletonHandler<void>(handler => {
-  // document.body can be null, for example while the host page replaces <body> or <html>.
-  // Fall back to the root element so mode detection still works and never throws.
-  const target = document.body ?? document.documentElement;
+  const target = document.body;
   if (!target) {
     return () => {};
   }
