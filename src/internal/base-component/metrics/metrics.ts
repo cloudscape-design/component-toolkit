@@ -24,10 +24,14 @@ export class Metrics {
   }
 
   private sendComponentMetric(metric: ComponentMetricDetail): void {
+    const detail = buildComponentMetricDetail(metric, this.context);
+    if (detail === undefined) {
+      return;
+    }
     this.sendMetricOnce(
       `awsui_${metric.componentName}_${this.context.theme.charAt(0)}${getMajorVersion(this.context.packageVersion)}`,
       1,
-      buildComponentMetricDetail(metric, this.context)
+      detail
     );
   }
 
@@ -52,7 +56,11 @@ export class Metrics {
   }
 
   sendOpsMetricObject(metricName: string, detail: Record<string, string | number | boolean>) {
-    this.sendMetricOnce(metricName, 1, buildMetricDetail(detail, this.context));
+    const metricDetail = buildMetricDetail(detail, this.context);
+    if (metricDetail === undefined) {
+      return;
+    }
+    this.sendMetricOnce(metricName, 1, metricDetail);
   }
 
   sendOpsMetricValue(metricName: string, value: number) {
