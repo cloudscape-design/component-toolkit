@@ -121,3 +121,57 @@ describe('useReducedMotion', () => {
     expect(screen.getByTestId('target')).toHaveTextContent('full');
   });
 });
+
+describe('when document.body is missing', () => {
+  function ModeRender() {
+    const ref = useRef(null);
+    const mode = useCurrentMode(ref);
+    return (
+      <div ref={ref} data-testid="current-mode">
+        {mode}
+      </div>
+    );
+  }
+
+  let body: HTMLElement;
+  beforeEach(() => {
+    body = document.body;
+    document.documentElement.removeChild(body);
+  });
+  afterEach(() => {
+    document.documentElement.appendChild(body);
+  });
+
+  test('does not throw when the first subscriber mounts', () => {
+    const container = document.createElement('div');
+    expect(() => render(<ModeRender />, { container })).not.toThrow();
+  });
+
+  test('detects the initial mode without an observer', () => {
+    const container = document.createElement('div');
+    container.className = 'awsui-dark-mode';
+    render(<ModeRender />, { container });
+    expect(container).toHaveTextContent('dark');
+  });
+
+  test('does not observe mutations while the body is missing', async () => {
+    const container = document.createElement('div');
+    document.documentElement.appendChild(container);
+    render(<ModeRender />, { container });
+    expect(container).toHaveTextContent('light');
+    await mutate(() => container.classList.add('awsui-dark-mode'));
+    expect(container).toHaveTextContent('light');
+    container.remove();
+  });
+
+  test('observes mutations again for subscribers mounted after the body is restored', async () => {
+    const { unmount } = render(<ModeRender />, { container: document.createElement('div') });
+    unmount();
+    document.documentElement.appendChild(body);
+
+    const { container } = render(<ModeRender />);
+    expect(container).toHaveTextContent('light');
+    await mutate(() => container.classList.add('awsui-dark-mode'));
+    expect(container).toHaveTextContent('dark');
+  });
+});
