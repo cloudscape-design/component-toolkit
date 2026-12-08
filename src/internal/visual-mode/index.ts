@@ -148,9 +148,9 @@ function hasThemeClassName(theme: Theme) {
   return found;
 }
 
-// A theme is active if its class is set (usually on <body>) or its global flag is set.
+// A theme is active if its global flag is set or its class is set (usually on <body>).
 export function isThemeActive(theme: Theme): boolean {
-  return hasThemeClassName(theme) || themeDefinitions[theme].isFlagActive();
+  return themeDefinitions[theme].isFlagActive() || hasThemeClassName(theme);
 }
 
 function applyThemeClassName(theme: Theme) {

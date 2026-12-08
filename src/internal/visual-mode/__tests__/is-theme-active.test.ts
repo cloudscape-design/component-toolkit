@@ -133,6 +133,16 @@ describe('theme class outside body', () => {
     expect(querySelector).toHaveBeenCalledTimes(2);
     querySelector.mockRestore();
   });
+
+  test('skips the document-wide query when the global flag is set', () => {
+    window[awsuiVisualRefreshFlag] = () => true;
+    window[awsuiGlobalFlagsSymbol] = { oneTheme: true };
+    const querySelector = jest.spyOn(document, 'querySelector');
+    expect(isThemeActive(Theme.VisualRefresh)).toBe(true);
+    expect(isThemeActive(Theme.OneTheme)).toBe(true);
+    expect(querySelector).not.toHaveBeenCalled();
+    querySelector.mockRestore();
+  });
 });
 
 describe('without a body element', () => {
