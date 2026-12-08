@@ -117,6 +117,19 @@ describe('theme class outside body', () => {
     expect(isThemeActive(Theme.VisualRefresh)).toBe(true);
   });
 
+  test('refreshes a lookup after synchronous work under fake timers', async () => {
+    jest.useFakeTimers();
+    try {
+      expect(isThemeActive(Theme.VisualRefresh)).toBe(false);
+      addRoot('awsui-visual-refresh');
+
+      await nextTick();
+      expect(isThemeActive(Theme.VisualRefresh)).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test('clearThemeState discards cached lookups', () => {
     expect(isThemeActive(Theme.VisualRefresh)).toBe(false);
     addRoot('awsui-visual-refresh');

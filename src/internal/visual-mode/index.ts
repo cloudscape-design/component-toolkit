@@ -136,7 +136,8 @@ function hasThemeClassName(theme: Theme) {
   }
   if (!documentLookups) {
     documentLookups = new Map();
-    queueMicrotask(() => {
+    // Not queueMicrotask, which Jest's fake timers replace.
+    Promise.resolve().then(() => {
       documentLookups = null;
     });
   }
