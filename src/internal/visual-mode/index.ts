@@ -121,13 +121,37 @@ const themeDefinitions: Record<Theme, ThemeDefinition> = {
 
 const allThemes = Object.values(Theme);
 
+// Results of document-wide theme class lookups, shared until the current synchronous work finishes.
+// Components check the theme on every render, and some jsdom versions walk the whole DOM on every
+// query, so a render pass shares one lookup per theme instead.
+let documentLookups: null | Map<Theme, boolean> = null;
+
 function hasThemeClassName(theme: Theme) {
-  return typeof document !== 'undefined' && !!document.querySelector(`.${themeDefinitions[theme].className}`);
+  if (typeof document === 'undefined') {
+    return false;
+  }
+  const className = themeDefinitions[theme].className;
+  if (document.body?.classList.contains(className) || document.documentElement.classList.contains(className)) {
+    return true;
+  }
+  if (!documentLookups) {
+    documentLookups = new Map();
+    // Not queueMicrotask, which Jest's fake timers replace.
+    Promise.resolve().then(() => {
+      documentLookups = null;
+    });
+  }
+  let found = documentLookups.get(theme);
+  if (found === undefined) {
+    found = !!document.querySelector(`.${className}`);
+    documentLookups.set(theme, found);
+  }
+  return found;
 }
 
-// A theme is active if its body class or its global flag is set.
+// A theme is active if its global flag is set or its class is set (usually on <body>).
 export function isThemeActive(theme: Theme): boolean {
-  return hasThemeClassName(theme) || themeDefinitions[theme].isFlagActive();
+  return themeDefinitions[theme].isFlagActive() || hasThemeClassName(theme);
 }
 
 function applyThemeClassName(theme: Theme) {
@@ -169,6 +193,7 @@ let runtimeVisualRefresh: undefined | boolean = undefined;
 // Resets applied theme state: removes every theme's body class and clears the memoized state.
 export function clearThemeState() {
   runtimeVisualRefresh = undefined;
+  documentLookups = null;
   if (typeof document !== 'undefined') {
     for (const theme of allThemes) {
       document.body?.classList.remove(themeDefinitions[theme].className);
