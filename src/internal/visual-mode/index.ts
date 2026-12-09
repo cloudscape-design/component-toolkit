@@ -10,9 +10,48 @@ import { warnOnce } from '../logging.js';
 import { awsuiVisualRefreshFlag, getGlobal, getGlobalFlag } from '../global-flags/index.js';
 import { safeMatchMedia } from '../utils/safe-match-media.js';
 
+// Ancestor lookups resolved during the current observer fan-out, keyed by mode and then by element.
+// Subscribers often share most of their ancestors, so this lets each shared node be checked once
+// per fan-out instead of once per subscriber. It is null outside a fan-out, and only the detectors
+// below read it: an effect React runs during the fan-out may change a mode class and must then
+// see the live DOM.
+let fanOutCache: null | Map<string, Map<HTMLElement, boolean>> = null;
+
+function hasMatchingAncestor(mode: string, element: HTMLElement, test: (node: HTMLElement) => boolean): boolean {
+  if (!fanOutCache) {
+    return !!findUpUntil(element, test);
+  }
+  let cache = fanOutCache.get(mode);
+  if (!cache) {
+    cache = new Map();
+    fanOutCache.set(mode, cache);
+  }
+  const visited: Array<HTMLElement> = [];
+  let cached: boolean | undefined;
+  const match = findUpUntil(element, node => {
+    cached = cache.get(node);
+    if (cached !== undefined) {
+      return true;
+    }
+    visited.push(node);
+    return test(node);
+  });
+  const result = cached ?? !!match;
+  for (const node of visited) {
+    cache.set(node, result);
+  }
+  return result;
+}
+
+const hasMotionDisabledClass = (node: HTMLElement) => node.classList.contains('awsui-motion-disabled');
+
 export function isMotionDisabled(element: HTMLElement): boolean {
+  return !!findUpUntil(element, hasMotionDisabledClass) || safeMatchMedia(element, '(prefers-reduced-motion: reduce)');
+}
+
+function detectReducedMotion(element: HTMLElement): boolean {
   return (
-    !!findUpUntil(element, node => node.classList.contains('awsui-motion-disabled')) ||
+    hasMatchingAncestor('motion', element, hasMotionDisabledClass) ||
     safeMatchMedia(element, '(prefers-reduced-motion: reduce)')
   );
 }
@@ -43,19 +82,21 @@ function useModeDetector<T>(
 }
 
 function detectCurrentMode(node: HTMLElement): 'light' | 'dark' {
-  const darkModeParent = findUpUntil(
+  const isDark = hasMatchingAncestor(
+    'dark',
     node,
     node => node.classList.contains('awsui-polaris-dark-mode') || node.classList.contains('awsui-dark-mode')
   );
-  return darkModeParent ? 'dark' : 'light';
+  return isDark ? 'dark' : 'light';
 }
 
 function detectDensityMode(node: HTMLElement): 'comfortable' | 'compact' {
-  const compactModeParent = findUpUntil(
+  const isCompact = hasMatchingAncestor(
+    'compact',
     node,
     node => node.classList.contains('awsui-polaris-compact-mode') || node.classList.contains('awsui-compact-mode')
   );
-  return compactModeParent ? 'compact' : 'comfortable';
+  return isCompact ? 'compact' : 'comfortable';
 }
 
 // Note that this hook doesn't take into consideration @media print (unlike the dark mode CSS),
@@ -70,7 +111,7 @@ export function useDensityMode(elementRef: React.RefObject<HTMLElement>) {
 }
 
 export function useReducedMotion(elementRef: React.RefObject<HTMLElement>) {
-  return useModeDetector(elementRef, isMotionDisabled, false);
+  return useModeDetector(elementRef, detectReducedMotion, false);
 }
 
 const useMutationSingleton = createSingletonHandler<void>(handler => {
@@ -78,8 +119,19 @@ const useMutationSingleton = createSingletonHandler<void>(handler => {
   if (!target) {
     return () => {};
   }
-  const observer = new MutationObserver(() => handler());
-  observer.observe(target, { attributes: true, subtree: true });
+  const observer = new MutationObserver(() => {
+    fanOutCache = new Map();
+    try {
+      handler();
+    } finally {
+      fanOutCache = null;
+    }
+  });
+  // Modes are only expressed as classes, so other attribute changes (such as the focus-visible
+  // attribute that is written to <body> on every keydown) don't need to wake any subscriber.
+  observer.observe(target, { attributes: true, subtree: true, attributeFilter: ['class'] });
+  // Mode classes on <html> apply too, and are outside the <body> subtree.
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
   return () => observer.disconnect();
 });
 
