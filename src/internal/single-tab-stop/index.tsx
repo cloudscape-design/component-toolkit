@@ -89,6 +89,11 @@ interface SingleTabStopNavigationProviderProps {
   getNextFocusTarget: () => null | HTMLElement;
   isElementSuppressed?(focusableElement: Element): boolean;
   onRegisterFocusable?(focusableElement: Element): void;
+  /**
+   * Called after a focusable unregisters while focus is inside it, so that the provider can restore focus.
+   * Focusables unregister when they unmount, stop being the hook's ref target, or leave navigation. Elements
+   * removed from the DOM outside of React do not unregister, so this is not called for them.
+   */
   onUnregisterActive?(focusableElement: Element): void;
 }
 
