@@ -27,16 +27,15 @@ function hasMatchingAncestor(mode: string, element: HTMLElement, test: (node: HT
     fanOutCache.set(mode, cache);
   }
   const visited: Array<HTMLElement> = [];
-  let cached: boolean | undefined;
   const match = findUpUntil(element, node => {
-    cached = cache.get(node);
-    if (cached !== undefined) {
+    if (cache.has(node)) {
       return true;
     }
     visited.push(node);
     return test(node);
   });
-  const result = cached ?? !!match;
+  // A cached node records whether it or any of its ancestors matched, not whether it matched itself.
+  const result = match ? (cache.get(match) ?? true) : false;
   for (const node of visited) {
     cache.set(node, result);
   }
@@ -45,6 +44,8 @@ function hasMatchingAncestor(mode: string, element: HTMLElement, test: (node: HT
 
 const hasMotionDisabledClass = (node: HTMLElement) => node.classList.contains('awsui-motion-disabled');
 
+// Bypasses the fan-out cache: components call this from their own effects, which React can run
+// during a fan-out after one of them has changed a mode class.
 export function isMotionDisabled(element: HTMLElement): boolean {
   return !!findUpUntil(element, hasMotionDisabledClass) || safeMatchMedia(element, '(prefers-reduced-motion: reduce)');
 }
@@ -115,10 +116,6 @@ export function useReducedMotion(elementRef: React.RefObject<HTMLElement>) {
 }
 
 const useMutationSingleton = createSingletonHandler<void>(handler => {
-  const target = document.body;
-  if (!target) {
-    return () => {};
-  }
   const observer = new MutationObserver(() => {
     fanOutCache = new Map();
     try {
@@ -129,9 +126,8 @@ const useMutationSingleton = createSingletonHandler<void>(handler => {
   });
   // Modes are only expressed as classes, so other attribute changes (such as the focus-visible
   // attribute that is written to <body> on every keydown) don't need to wake any subscriber.
-  observer.observe(target, { attributes: true, subtree: true, attributeFilter: ['class'] });
-  // Mode classes on <html> apply too, and are outside the <body> subtree.
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  // Observe from <html>, since mode classes there apply too.
+  observer.observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['class'] });
   return () => observer.disconnect();
 });
 

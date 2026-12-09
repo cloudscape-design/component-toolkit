@@ -154,13 +154,13 @@ describe('when document.body is missing', () => {
     expect(container).toHaveTextContent('dark');
   });
 
-  test('does not observe mutations while the body is missing', async () => {
+  test('observes mutations while the body is missing', async () => {
     const container = document.createElement('div');
     document.documentElement.appendChild(container);
     render(<ModeRender />, { container });
     expect(container).toHaveTextContent('light');
     await mutate(() => container.classList.add('awsui-dark-mode'));
-    expect(container).toHaveTextContent('light');
+    expect(container).toHaveTextContent('dark');
     container.remove();
   });
 

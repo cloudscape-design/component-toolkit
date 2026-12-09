@@ -167,6 +167,21 @@ describe('mode detection cost', () => {
     expect(observedDuringFlush).toBe(true);
   });
 
+  test('resolves subscribers that share a non-matching ancestor below the mode class', async () => {
+    const { container } = render(
+      <div className="outer">
+        <div className="inner">
+          <ModeRender testId="first" />
+          <ModeRender testId="second" />
+        </div>
+      </div>
+    );
+
+    await mutate(() => container.querySelector('.outer')!.classList.add('awsui-dark-mode'));
+    expect(screen.getByTestId('first')).toHaveTextContent('dark-comfortable');
+    expect(screen.getByTestId('second')).toHaveTextContent('dark-comfortable');
+  });
+
   test('detects a mode applied to an intermediate ancestor rather than body', async () => {
     const { container } = render(
       <div className="outer">
