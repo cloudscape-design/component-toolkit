@@ -101,18 +101,23 @@ describe('mode detection cost', () => {
     expect(screen.getByTestId('detector')).toHaveTextContent('light-comfortable');
   });
 
-  test('resolves each subscriber independently when modes differ by subtree', () => {
-    render(
+  test('resolves each subscriber independently when modes differ by subtree', async () => {
+    const { container } = render(
       <>
-        <div className="awsui-dark-mode">
+        <div className="dark-root">
           <ModeRender testId="in-dark" />
         </div>
-        <div className="awsui-compact-mode">
+        <div className="compact-root">
           <ModeRender testId="in-compact" />
         </div>
         <ModeRender testId="in-neither" />
       </>
     );
+
+    await mutate(() => {
+      container.querySelector('.dark-root')!.classList.add('awsui-dark-mode');
+      container.querySelector('.compact-root')!.classList.add('awsui-compact-mode');
+    });
 
     expect(screen.getByTestId('in-dark')).toHaveTextContent('dark-comfortable');
     expect(screen.getByTestId('in-compact')).toHaveTextContent('light-compact');
