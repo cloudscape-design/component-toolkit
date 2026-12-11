@@ -12,9 +12,8 @@ import { safeMatchMedia } from '../utils/safe-match-media.js';
 
 // Ancestor lookups resolved during the current observer fan-out, keyed by mode and then by element.
 // Subscribers often share most of their ancestors, so this lets each shared node be checked once
-// per fan-out instead of once per subscriber. It is null outside a fan-out, and only the detectors
-// below read it: an effect React runs during the fan-out may change a mode class and must then
-// see the live DOM.
+// per fan-out instead of once per subscriber. It is null outside a fan-out, since the DOM can change
+// between mutation batches.
 let fanOutCache: null | Map<string, Map<HTMLElement, boolean>> = null;
 
 function hasMatchingAncestor(mode: string, element: HTMLElement, test: (node: HTMLElement) => boolean): boolean {
@@ -44,8 +43,10 @@ function hasMatchingAncestor(mode: string, element: HTMLElement, test: (node: HT
 
 const hasMotionDisabledClass = (node: HTMLElement) => node.classList.contains('awsui-motion-disabled');
 
-// Bypasses the fan-out cache: components call this from their own effects, which React can run
-// during a fan-out after one of them has changed a mode class.
+// Reads the live DOM rather than the fan-out cache. A fan-out runs inside unstable_batchedUpdates,
+// so with legacy roots React runs layout effects before it ends, and an effect may change a mode
+// class and then call this. The detectors tolerate a stale cached result, since the class change
+// schedules a fresh fan-out, but a direct caller gets no second chance.
 export function isMotionDisabled(element: HTMLElement): boolean {
   return !!findUpUntil(element, hasMotionDisabledClass) || safeMatchMedia(element, '(prefers-reduced-motion: reduce)');
 }
@@ -117,6 +118,8 @@ export function useReducedMotion(elementRef: React.RefObject<HTMLElement>) {
 
 const useMutationSingleton = createSingletonHandler<void>(handler => {
   const observer = new MutationObserver(() => {
+    // handler() runs every subscribed detector, and each walks from its own element to the root,
+    // so they share one cache for this batch of mutations.
     fanOutCache = new Map();
     try {
       handler();
