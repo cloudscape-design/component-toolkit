@@ -10,9 +10,50 @@ import { warnOnce } from '../logging.js';
 import { awsuiVisualRefreshFlag, getGlobal, getGlobalFlag } from '../global-flags/index.js';
 import { safeMatchMedia } from '../utils/safe-match-media.js';
 
+// Ancestor lookups resolved during the current observer fan-out, keyed by mode and then by element.
+// Subscribers often share most of their ancestors, so this lets each shared node be checked once
+// per fan-out instead of once per subscriber. It is null outside a fan-out, since the DOM can change
+// between mutation batches.
+let fanOutCache: null | Map<string, Map<HTMLElement, boolean>> = null;
+
+function hasMatchingAncestor(mode: string, element: HTMLElement, test: (node: HTMLElement) => boolean): boolean {
+  if (!fanOutCache) {
+    return !!findUpUntil(element, test);
+  }
+  let cache = fanOutCache.get(mode);
+  if (!cache) {
+    cache = new Map();
+    fanOutCache.set(mode, cache);
+  }
+  const visited: Array<HTMLElement> = [];
+  const match = findUpUntil(element, node => {
+    if (cache.has(node)) {
+      return true;
+    }
+    visited.push(node);
+    return test(node);
+  });
+  // A cached node records whether it or any of its ancestors matched, not whether it matched itself.
+  const result = match ? (cache.get(match) ?? true) : false;
+  for (const node of visited) {
+    cache.set(node, result);
+  }
+  return result;
+}
+
+const hasMotionDisabledClass = (node: HTMLElement) => node.classList.contains('awsui-motion-disabled');
+
+// Reads the live DOM rather than the fan-out cache. A fan-out runs inside unstable_batchedUpdates,
+// so with legacy roots React runs layout effects before it ends, and an effect may change a mode
+// class and then call this. The detectors tolerate a stale cached result, since the class change
+// schedules a fresh fan-out, but a direct caller gets no second chance.
 export function isMotionDisabled(element: HTMLElement): boolean {
+  return !!findUpUntil(element, hasMotionDisabledClass) || safeMatchMedia(element, '(prefers-reduced-motion: reduce)');
+}
+
+function detectReducedMotion(element: HTMLElement): boolean {
   return (
-    !!findUpUntil(element, node => node.classList.contains('awsui-motion-disabled')) ||
+    hasMatchingAncestor('motion', element, hasMotionDisabledClass) ||
     safeMatchMedia(element, '(prefers-reduced-motion: reduce)')
   );
 }
@@ -43,19 +84,21 @@ function useModeDetector<T>(
 }
 
 function detectCurrentMode(node: HTMLElement): 'light' | 'dark' {
-  const darkModeParent = findUpUntil(
+  const isDark = hasMatchingAncestor(
+    'dark',
     node,
     node => node.classList.contains('awsui-polaris-dark-mode') || node.classList.contains('awsui-dark-mode')
   );
-  return darkModeParent ? 'dark' : 'light';
+  return isDark ? 'dark' : 'light';
 }
 
 function detectDensityMode(node: HTMLElement): 'comfortable' | 'compact' {
-  const compactModeParent = findUpUntil(
+  const isCompact = hasMatchingAncestor(
+    'compact',
     node,
     node => node.classList.contains('awsui-polaris-compact-mode') || node.classList.contains('awsui-compact-mode')
   );
-  return compactModeParent ? 'compact' : 'comfortable';
+  return isCompact ? 'compact' : 'comfortable';
 }
 
 // Note that this hook doesn't take into consideration @media print (unlike the dark mode CSS),
@@ -70,16 +113,24 @@ export function useDensityMode(elementRef: React.RefObject<HTMLElement>) {
 }
 
 export function useReducedMotion(elementRef: React.RefObject<HTMLElement>) {
-  return useModeDetector(elementRef, isMotionDisabled, false);
+  return useModeDetector(elementRef, detectReducedMotion, false);
 }
 
 const useMutationSingleton = createSingletonHandler<void>(handler => {
-  const target = document.body;
-  if (!target) {
-    return () => {};
-  }
-  const observer = new MutationObserver(() => handler());
-  observer.observe(target, { attributes: true, subtree: true });
+  const observer = new MutationObserver(() => {
+    // handler() runs every subscribed detector, and each walks from its own element to the root,
+    // so they share one cache for this batch of mutations.
+    fanOutCache = new Map();
+    try {
+      handler();
+    } finally {
+      fanOutCache = null;
+    }
+  });
+  // Modes are only expressed as classes, so other attribute changes (such as the focus-visible
+  // attribute that is written to <body> on every keydown) don't need to wake any subscriber.
+  // Observe from <html>, since mode classes there apply too.
+  observer.observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['class'] });
   return () => observer.disconnect();
 });
 
