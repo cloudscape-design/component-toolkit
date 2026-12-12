@@ -40,6 +40,19 @@ test('should enable focus when keyboard interaction happened', () => {
   expect(document.body).toHaveAttribute('data-awsui-focus-visible', 'true');
 });
 
+test('should not notify attribute observers on repeated interactions', () => {
+  render(<Fixture />);
+  fireEvent.mouseDown(document.body);
+  const observer = new MutationObserver(() => {});
+  observer.observe(document.body, { attributes: true, attributeFilter: ['data-awsui-focus-visible'] });
+  fireEvent.keyDown(document.body);
+  fireEvent.keyDown(document.body);
+  fireEvent.mouseDown(document.body);
+  fireEvent.mouseDown(document.body);
+  expect(observer.takeRecords()).toHaveLength(2);
+  observer.disconnect();
+});
+
 test('should disable focus when mouse is used after keyboard', () => {
   render(<Fixture />);
   fireEvent.keyDown(document.body);

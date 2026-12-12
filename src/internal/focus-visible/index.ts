@@ -9,7 +9,10 @@ const frames = new Map<Document, { componentsCount: number; abortController: Abo
 function setIsKeyboard(active: boolean) {
   if (active) {
     for (const currentDocument of frames.keys()) {
-      currentDocument.body.setAttribute('data-awsui-focus-visible', 'true');
+      // Unlike removeAttribute, setAttribute notifies attribute observers even when the value is unchanged.
+      if (currentDocument.body.getAttribute('data-awsui-focus-visible') !== 'true') {
+        currentDocument.body.setAttribute('data-awsui-focus-visible', 'true');
+      }
     }
   } else {
     for (const currentDocument of frames.keys()) {
