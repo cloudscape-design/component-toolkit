@@ -142,9 +142,13 @@
     "vite": "^8.0.16"
   },
   "overrides": {
-    "glob": "^10.5.0",
-    "test-exclude": "^7.0.1",
-    "@puppeteer/browsers": "^3.2.0"
+    "test-exclude": {
+      ".": "^7.0.1",
+      "minimatch": "^11.0.12"
+    },
+    "@puppeteer/browsers": "^3.2.0",
+    "glob": "^14.0.9",
+    "minimatch@>=7.0.0 <11.0.12": "^11.0.12"
   },
   "lint-staged": {
     "*.{js,jsx,ts,tsx}": [
