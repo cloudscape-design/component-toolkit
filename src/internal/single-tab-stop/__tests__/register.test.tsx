@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React, { createRef, useContext, useRef } from 'react';
-import { render, waitFor } from '@testing-library/react';
+import { act, render, waitFor } from '@testing-library/react';
 
 import {
   SingleTabStopNavigationAPI,
@@ -20,12 +20,14 @@ function Button(props: React.HTMLAttributes<HTMLButtonElement>) {
 function ButtonGroup({
   buttons,
   getNextFocusTarget,
+  onRegisterFocusable,
   onUnregisterActive,
   isElementSuppressed,
   apiRef,
 }: {
   buttons: string[];
   getNextFocusTarget: () => null | HTMLElement;
+  onRegisterFocusable?: (element: Element) => void;
   onUnregisterActive?: (element: Element) => void;
   isElementSuppressed?: (element: Element) => boolean;
   apiRef: React.Ref<SingleTabStopNavigationAPI>;
@@ -35,6 +37,7 @@ function ButtonGroup({
       ref={apiRef}
       navigationActive={true}
       getNextFocusTarget={getNextFocusTarget}
+      onRegisterFocusable={onRegisterFocusable}
       onUnregisterActive={onUnregisterActive}
       isElementSuppressed={isElementSuppressed}
     >
@@ -118,43 +121,163 @@ test('ignores elements that are suppressed', () => {
   expect(getButton('A')).toHaveAttribute('tabIndex', '0');
   expect(getButton('B')).toHaveAttribute('tabIndex', '-1');
 
+  const isElementSuppressed = (element: Element) => element === getButton('B') || element === getButton('C');
   rerender(
     <ButtonGroup
-      buttons={['A', 'B']}
+      buttons={['A', 'B', 'C']}
       getNextFocusTarget={() => getButton('A')}
-      isElementSuppressed={element => element === getButton('B')}
+      isElementSuppressed={isElementSuppressed}
       apiRef={apiRef}
     />
   );
+  // Newly registered elements are checked right away.
+  expect(getButton('C')).toHaveAttribute('tabIndex', '0');
+  // Already registered elements are checked when the focus target is updated.
+  expect(getButton('B')).toHaveAttribute('tabIndex', '-1');
+  apiRef.current!.updateFocusTarget();
   expect(getButton('A')).toHaveAttribute('tabIndex', '0');
   expect(getButton('B')).toHaveAttribute('tabIndex', '0');
+  expect(getButton('C')).toHaveAttribute('tabIndex', '0');
 });
 
-test('calls onUnregisterActive', async () => {
+test('calls onUnregisterActive when the focused element is unregistered', async () => {
   const apiRef = createRef<SingleTabStopNavigationAPI>();
+  const initialOnUnregisterActive = jest.fn();
   const onUnregisterActive = jest.fn();
   const { rerender } = render(
     <ButtonGroup
       buttons={['A', 'B']}
       getNextFocusTarget={() => getButton('A')}
-      onUnregisterActive={onUnregisterActive}
+      onUnregisterActive={initialOnUnregisterActive}
       apiRef={apiRef}
     />
   );
 
-  getButton('A')!.focus();
+  const buttonA = getButton('A')!;
+  buttonA.focus();
 
   rerender(
     <ButtonGroup
-      buttons={['A', 'B']}
-      getNextFocusTarget={() => getButton('A')}
+      buttons={['B']}
+      getNextFocusTarget={() => getButton('B')}
       onUnregisterActive={onUnregisterActive}
       apiRef={apiRef}
     />
   );
   await waitFor(() => {
-    expect(onUnregisterActive).toHaveBeenCalledWith(getButton('A'));
+    expect(onUnregisterActive).toHaveBeenCalledWith(buttonA);
   });
+  expect(initialOnUnregisterActive).not.toHaveBeenCalled();
+});
+
+test('does not re-register focusables on re-render', async () => {
+  const apiRef = createRef<SingleTabStopNavigationAPI>();
+  const onRegisterFocusable = jest.fn();
+  const onUnregisterActive = jest.fn();
+  const props = { buttons: ['A', 'B'], getNextFocusTarget: () => getButton('A'), apiRef };
+  const { rerender } = render(
+    <ButtonGroup {...props} onRegisterFocusable={onRegisterFocusable} onUnregisterActive={onUnregisterActive} />
+  );
+  expect(onRegisterFocusable).toHaveBeenCalledTimes(2);
+
+  getButton('A')!.focus();
+  // New callback identities must not cause re-registration either.
+  rerender(
+    <ButtonGroup
+      {...props}
+      onRegisterFocusable={x => onRegisterFocusable(x)}
+      onUnregisterActive={x => onUnregisterActive(x)}
+    />
+  );
+  rerender(
+    <ButtonGroup
+      {...props}
+      onRegisterFocusable={x => onRegisterFocusable(x)}
+      onUnregisterActive={x => onUnregisterActive(x)}
+    />
+  );
+
+  expect(onRegisterFocusable).toHaveBeenCalledTimes(2);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(onUnregisterActive).not.toHaveBeenCalled();
+  expect(apiRef.current!.isRegistered(getButton('A')!)).toBe(true);
+  expect(apiRef.current!.isRegistered(getButton('B')!)).toBe(true);
+});
+
+test('re-registers when the ref points to a new element', () => {
+  function SwappableButton({ variant }: { variant: 'button' | 'link' }) {
+    const ref = useRef<HTMLElement>(null);
+    const { tabIndex } = useSingleTabStopNavigation(ref);
+    return variant === 'button' ? (
+      <button ref={ref as React.RefObject<HTMLButtonElement>} tabIndex={tabIndex} data-testid="target" />
+    ) : (
+      <a ref={ref as React.RefObject<HTMLAnchorElement>} href="#" tabIndex={tabIndex} data-testid="target" />
+    );
+  }
+  const apiRef = createRef<SingleTabStopNavigationAPI>();
+  const renderWith = (variant: 'button' | 'link') => (
+    <SingleTabStopNavigationProvider
+      ref={apiRef}
+      navigationActive={true}
+      getNextFocusTarget={() => getButton('target')}
+    >
+      <SwappableButton variant={variant} />
+    </SingleTabStopNavigationProvider>
+  );
+  const { rerender } = render(renderWith('button'));
+  const button = getButton('target')!;
+  act(() => apiRef.current!.updateFocusTarget());
+  expect(apiRef.current!.isRegistered(button)).toBe(true);
+
+  rerender(renderWith('link'));
+  const link = getButton('target')!;
+  expect(link.tagName).toBe('A');
+  expect(apiRef.current!.isRegistered(button)).toBe(false);
+  expect(apiRef.current!.isRegistered(link)).toBe(true);
+
+  act(() => apiRef.current!.updateFocusTarget());
+  expect(link).toHaveAttribute('tabIndex', '0');
+});
+
+test('unregisters when navigation becomes inactive', () => {
+  const apiRef = createRef<SingleTabStopNavigationAPI>();
+  const renderWith = (tabIndex?: number) => (
+    <SingleTabStopNavigationProvider ref={apiRef} navigationActive={true} getNextFocusTarget={() => getButton('A')}>
+      <Button data-testid="A" tabIndex={tabIndex} />
+    </SingleTabStopNavigationProvider>
+  );
+  const { rerender } = render(renderWith());
+  const button = getButton('A')!;
+  expect(apiRef.current!.isRegistered(button)).toBe(true);
+
+  rerender(renderWith(-1));
+  expect(apiRef.current!.isRegistered(button)).toBe(false);
+
+  rerender(renderWith());
+  expect(apiRef.current!.isRegistered(button)).toBe(true);
+});
+
+test('stays registered in strict mode', () => {
+  const apiRef = createRef<SingleTabStopNavigationAPI>();
+  const onRegisterFocusable = jest.fn();
+  const { unmount } = render(
+    <React.StrictMode>
+      <ButtonGroup
+        buttons={['A']}
+        getNextFocusTarget={() => getButton('A')}
+        onRegisterFocusable={onRegisterFocusable}
+        apiRef={apiRef}
+      />
+    </React.StrictMode>
+  );
+  const button = getButton('A')!;
+  expect(apiRef.current!.isRegistered(button)).toBe(true);
+  act(() => apiRef.current!.updateFocusTarget());
+  expect(button).toHaveAttribute('tabIndex', '0');
+
+  const api = apiRef.current!;
+  unmount();
+  expect(api.isRegistered(button)).toBe(false);
 });
 
 test('context defaults', () => {
